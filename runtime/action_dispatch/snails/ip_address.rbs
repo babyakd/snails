@@ -3,5 +3,7 @@ module ActionDispatch
     def self.parse_range: (String text) -> Array[untyped]?
     def self.parse_address: (String text) -> Array[untyped]?
     def self.ipv4_int: (Array[Integer] octets) -> Integer
+    def self.normalize_ip: (String text) -> String
+    def self.range_matches?: (Array[untyped] range, String ip_text) -> bool
   end
 end

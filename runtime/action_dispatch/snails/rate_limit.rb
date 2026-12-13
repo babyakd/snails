@@ -1,11 +1,13 @@
-# Rack-attack-style throttles and IP blocklists over the core cache.
+# Rack-attack-style throttles, IP blocklists, and safelists over the
+# core cache.
 #
 # Rules are declared by the app at boot: a throttle block returns the
-# counter key for a request (or nil when the rule does not apply), and a
-# blocklist block returns truthy when the request must be rejected.
+# counter key for a request (or nil when the rule does not apply), a
+# blocklist block returns truthy when the request must be rejected,
+# and a safelist block returns truthy when the request is exempt.
 # Evaluation lives with the dispatcher (see `dispatch_response`):
-# blocklists first, then throttles, rendered in the app's own shape
-# through the responder hooks.
+# safelists first, then blocklists, then throttles, rendered in the
+# app's own shape through the responder hooks.
 #
 # Counters are fixed windows in Snails.cache: each matching rule
 # increments its bucket, keyed by the epoch window, so the store is
@@ -47,8 +49,45 @@ module ActionDispatch
       end
     end
 
+    # One safelist rule: a truthy block means the request is exempt
+    # from every blocklist and throttle. It carries no counter and no
+    # store of its own.
+    class Safelist
+      attr_reader :name
+
+      def initialize(name, block)
+        @name = name
+        @block = block
+      end
+
+      def matched?(request)
+        !!@block.call(request)
+      end
+    end
+
     RULES = []
     BLOCKLISTS = []
+    SAFELISTS = []
+
+    # Reject a rule declaration at boot wiring time: the name is the
+    # counter key prefix or the label an operator reads in logs, and a
+    # missing block would otherwise fail only when a request arrives.
+    #
+    # @param label [String] the declaration being checked, named in the
+    #   error message
+    # @param name [String] the declared rule name
+    # @param block [Proc, nil] the declared block
+    # @return [void]
+    # @raise [ArgumentError] the name is not a non-empty String, or the
+    #   block is missing
+    def self.check_declaration(label, name, block)
+      if !name.is_a?(String) || name.empty?
+        raise ArgumentError, "#{label} name #{name.inspect} is not a non-empty String"
+      end
+      if block.nil?
+        raise ArgumentError, "#{label} #{name.inspect} needs a block"
+      end
+    end
 
     # Declare a throttle rule. The block returns the counter key for a
     # request, or nil when the rule does not apply to it.
@@ -58,7 +97,11 @@ module ActionDispatch
     # @param period [Integer] window length in seconds
     # @yieldparam request [ActionDispatch::Request] the request being evaluated
     # @return [void]
+    # @raise [ArgumentError] the name is not a non-empty String, or the
+    #   block is missing
     def self.throttle(name, limit:, period:, &block)
+      check_declaration("ActionDispatch::RateLimit.throttle", name, block)
+
       RULES << Rule.new(name, limit, period, block)
     end
 
@@ -68,8 +111,28 @@ module ActionDispatch
     # @param name [String] rule name
     # @yieldparam request [ActionDispatch::Request] the request being evaluated
     # @return [void]
+    # @raise [ArgumentError] the name is not a non-empty String, or the
+    #   block is missing
     def self.blocklist(name, &block)
+      check_declaration("ActionDispatch::RateLimit.blocklist", name, block)
+
       BLOCKLISTS << Blocklist.new(name, block)
+    end
+
+    # Declare a safelist rule. The block returns truthy when the
+    # request is exempt. Safelists run before blocklists and
+    # throttles, so a safelisted request reaches neither and never
+    # increments a counter.
+    #
+    # @param name [String] rule name
+    # @yieldparam request [ActionDispatch::Request] the request being evaluated
+    # @return [void]
+    # @raise [ArgumentError] the name is not a non-empty String, or the
+    #   block is missing
+    def self.safelist(name, &block)
+      check_declaration("ActionDispatch::RateLimit.safelist", name, block)
+
+      SAFELISTS << Safelist.new(name, block)
     end
 
     # Every matching throttle increments its bucket; the first rule over
@@ -94,6 +157,19 @@ module ActionDispatch
       retry_after
     end
 
+    # Whether any safelist rule matches this request.
+    #
+    # @param request [ActionDispatch::Request] the request being evaluated
+    # @return [Boolean] true when a safelist rule matches
+    def self.safelisted?(request)
+      return true if IpSafelist.safelisted?(request.remote_ip.to_s)
+
+      SAFELISTS.each do |safelist|
+        return true if safelist.matched?(request)
+      end
+      false
+    end
+
     # Whether any blocklist rule matches this request.
     #
     # @param request [ActionDispatch::Request] the request being evaluated
@@ -109,14 +185,18 @@ module ActionDispatch
 
     # Evaluate the rules for one request and return the rejection to
     # send, or nil when the request may proceed. The dispatcher calls
-    # this before the controller runs: blocklists (declared ranges
-    # first, then blocklist rules) run before throttles, and a blocked
-    # request never reaches the throttle counters.
+    # this before the controller runs: safelists (declared ranges
+    # first, then safelist rules) run before blocklists, blocklists
+    # (declared ranges first, then blocklist rules) run before
+    # throttles, and a safelisted or blocked request never reaches the
+    # throttle counters.
     #
     # @param request [ActionDispatch::Request] the request being evaluated
     # @return [Array, nil] [status, headers, body] for the rejection, or
     #   nil when the request may proceed
     def self.dispatch_response(request)
+      return nil if safelisted?(request)
+
       if blocked?(request)
         responder = blocklisted_responder
         if responder.nil?
@@ -182,6 +262,25 @@ module ActionDispatch
     def self.blocklist_ip(address)
       IpBlocklist.add(address)
     end
-    private_class_method :check, :blocked?
+
+    # Declare one safelisted address or CIDR range. Declarations are
+    # validated here, at boot wiring time, so a typo fails immediately
+    # instead of quietly never matching. IPv4-mapped IPv6 addresses
+    # (`::ffff:203.0.113.9`) match IPv4 ranges.
+    #
+    # @param address [String] an exact address or CIDR range to exempt
+    # @return [void]
+    # @raise [ArgumentError] the address or prefix is invalid
+    def self.safelist_ip(address)
+      IpSafelist.add(address)
+    end
+
+    # The framework's liveness route is safelisted by default: a probe
+    # source that a blocklist or throttle rejected would read as down
+    # and restart a healthy process. The exemption follows the `/up`
+    # path the scaffold probes hit, so an app that serves its health
+    # check at another path declares its own safelist for that path.
+    safelist("health") { |req| req.path == "/up" }
+    private_class_method :check, :blocked?, :safelisted?, :check_declaration
   end
 end
