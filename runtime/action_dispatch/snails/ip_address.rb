@@ -1,6 +1,7 @@
-# IP address and CIDR range parsing shared by `RemoteIp` (trusted-proxy
-# walks) and `RateLimit::IpBlocklist` (blocked ranges). One parser, so
-# both modules agree on what counts as an address.
+# IP address and CIDR range parsing and matching shared by `RemoteIp`
+# (trusted-proxy walks) and `RateLimit::IpBlocklist` /
+# `RateLimit::IpSafelist` (blocked and safelisted ranges). One parser,
+# so every module agrees on what counts as an address.
 module ActionDispatch
   module IpAddress
     # Parse an address or CIDR range.
@@ -52,6 +53,62 @@ module ActionDispatch
 
     def self.ipv4_int(octets)
       (octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]
+    end
+
+    # Normalize an address for parsing and matching: surrounding space
+    # goes, case folds, and an IPv4-mapped IPv6 prefix (`::ffff:`)
+    # drops so a mapped client reads as its IPv4 address.
+    #
+    # @param text [String] the address text to normalize
+    # @return [String] the normalized address text
+    def self.normalize_ip(text)
+      value = text.to_s.strip.downcase
+      value = value.sub("::ffff:", "") if value.start_with?("::ffff:")
+      value
+    end
+
+    # Whether an address falls inside a parsed range. The address is
+    # normalized first, and an IPv4-mapped IPv6 client matches the
+    # IPv4 range it maps into.
+    #
+    # @param range [Array] a range from `parse_range`
+    # @param ip_text [String] the address to test
+    # @return [Boolean] true when the address is inside the range
+    def self.range_matches?(range, ip_text)
+      parsed = parse_address(normalize_ip(ip_text))
+      return false if parsed.nil?
+
+      family = range[0]
+      return false unless parsed[0] == family
+
+      if family == 4
+        prefix = range[2]
+        return true if prefix == 0
+
+        shift = 32 - prefix
+        return (ipv4_int(parsed[1]) >> shift) == (ipv4_int(range[1]) >> shift)
+      end
+
+      prefix = range[2]
+      groups = parsed[1]
+      range_groups = range[1]
+      full_groups = 0
+      remainder = prefix
+      while remainder >= 16
+        full_groups += 1
+        remainder -= 16
+      end
+      index = 0
+      while index < full_groups
+        return false unless groups[index] == range_groups[index]
+
+        index += 1
+      end
+      if remainder > 0
+        mask = (0xffff << (16 - remainder)) & 0xffff
+        return (groups[full_groups] & mask) == (range_groups[full_groups] & mask)
+      end
+      true
     end
 
     def self.parse_ipv4(text)

@@ -1,0 +1,10 @@
+module ActionDispatch
+  module RateLimit
+    module IpSafelist
+      RANGES: Array[Array[untyped]]
+
+      def self.add: (String address) -> void
+      def self.safelisted?: (String ip) -> bool
+    end
+  end
+end
