@@ -203,9 +203,28 @@ class HeadRequestTest < TestBase
     assert_equal "15", header_value(headers, "Content-Length")
     assert_equal "", body
   end
+
+  def test_scheduled_server_omits_body_and_length_for_no_content
+    req = build_request("POST", "/up")
+    req.http_version = "HTTP/1.1"
+    res = Tep::Response.new
+    res.status = 204
+    res.body = "discarded"
+    res.headers["content-length"] = "9"
+    res.headers["Transfer-Encoding"] = "chunked"
+
+    bytes = exchange(nil) { |fd| serve_scheduled(fd, req, res) }
+    parts = split_response(bytes)
+    assert_equal "HTTP/1.1 204 No Content", parts[0].split("\r\n")[0]
+    assert_equal "", header_value(parts[0], "Content-Length")
+    assert_equal "", header_value(parts[0], "content-length")
+    assert_equal "", header_value(parts[0], "Transfer-Encoding")
+    assert_equal "", parts[1]
+  end
 end
 
 FixtureRunner.run(HeadRequestTest, [
+  "test_scheduled_server_omits_body_and_length_for_no_content",
   "test_head_route_answers_with_the_get_headers_and_no_body",
   "test_head_on_an_unmatched_path_is_404_without_a_body",
   "test_head_reaches_the_action_as_head",

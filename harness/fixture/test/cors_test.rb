@@ -211,6 +211,7 @@ class CorsTest < TestBase
     ) { |fd| serve_threaded(fd) }
 
     assert_equal "HTTP/1.1 204 No Content", status_line(bytes)
+    assert_equal false, bytes.include?("Content-Length:")
     assert_includes bytes, "Access-Control-Allow-Origin: https://app.example.com"
     assert_includes bytes, "Access-Control-Allow-Methods: GET, POST"
     assert_includes bytes, "Access-Control-Allow-Headers: Content-Type"

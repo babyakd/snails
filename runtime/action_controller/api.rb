@@ -287,6 +287,7 @@ module ActionController
         content_type = JSON_CONTENT_TYPE if content_type.nil?
       end
       @status = resolve_status(status)
+      @body = +"" if @status == 204
       @performed = true
       @content_type = content_type unless content_type.nil?
       @location = location unless location.nil?
