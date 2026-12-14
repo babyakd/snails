@@ -76,5 +76,9 @@ module Snails
       not_extended:                    510,
       network_authentication_required: 511,
     }.freeze
+
+    def self.no_content?(status)
+      status == 204
+    end
   end
 end

@@ -132,6 +132,17 @@ class RenderTest < TestBase
     assert_equal "Invalid HTTP status: okay — pass a symbol like :ok or an integer in 100..599", message
   end
 
+  def test_render_rejects_a_body_for_no_content
+    c = ApplicationController.new
+    message = nil
+    begin
+      c.render(json: { "ok" => true }, status: :no_content)
+    rescue ArgumentError => e
+      message = e.message
+    end
+    assert_equal "204 No Content cannot have a body; use head(:no_content)", message
+  end
+
   def test_body_and_json_together_raises
     c = ApplicationController.new
     message = nil
@@ -158,5 +169,6 @@ FixtureRunner.run(RenderTest, [
   "test_integer_status_is_accepted",
   "test_out_of_range_integer_status_raises",
   "test_unknown_symbol_status_raises_with_both_forms",
+  "test_render_rejects_a_body_for_no_content",
   "test_body_and_json_together_raises",
 ])

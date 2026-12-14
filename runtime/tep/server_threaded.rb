@@ -223,9 +223,10 @@ module Tep
           return 0
         end
 
+        return 0 if Tep.write_no_content(client, req, res, keep_alive)
+
         # Streaming branch -- chunked, Connection: close.
-        no_content = res.status == 204
-        if res.streaming && !no_content
+        if res.streaming
           res.headers["Transfer-Encoding"] = "chunked"
           if !res.headers.key?("Content-Type")
             res.headers["Content-Type"] = "text/event-stream"
@@ -247,13 +248,12 @@ module Tep
         end
 
         # Default Content-Type for inline-body responses.
-        if !no_content && res.file_path.length == 0 && res.body.length > 0 && !res.headers.key?("Content-Type")
+        if res.file_path.length == 0 && res.body.length > 0 && !res.headers.key?("Content-Type")
           res.headers["Content-Type"] = "text/html; charset=utf-8"
         end
         reason = Tep.reason(res.status)
         head = req.http_version + " " + res.status.to_s + " " + reason + "\r\n"
         res.headers.each do |k, v|
-          next if no_content && (k.downcase == "content-length" || k.downcase == "transfer-encoding")
           head << k + ": " + v + "\r\n"
         end
         res.set_cookies.each do |line|
@@ -264,11 +264,7 @@ module Tep
         else
           head << "Connection: close\r\n"
         end
-        # Unlike HEAD, a 204 ends at the blank line without a length.
-        if no_content
-          head << "\r\n"
-          Sock.sphttp_write_str(client, head)
-        elsif res.file_path.length > 0
+        if res.file_path.length > 0
           fs = Sock.sphttp_filesize(res.file_path)
           head << "Content-Length: " + fs.to_s + "\r\n\r\n"
           Sock.sphttp_write_str(client, head)

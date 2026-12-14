@@ -114,17 +114,9 @@ class ProcessActionTest < TestBase
     assert_equal 200, c.status
     assert_equal "{\"status\":\"ok\"}", c.body
   end
-
-  def test_render_no_content_discards_the_json_body
-    c = HarnessDispatchController.new
-    c.render(json: { "ok" => true }, status: :no_content)
-    assert_equal 204, c.status
-    assert_equal "", c.body
-  end
 end
 
 FixtureRunner.run(ProcessActionTest, [
-  "test_render_no_content_discards_the_json_body",
   "test_dispatch_sets_action_context_and_runs_the_action",
   "test_a_responding_filter_halts_the_action",
   "test_a_missing_action_method_raises",

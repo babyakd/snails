@@ -178,7 +178,7 @@ head(:no_content)                               # status only
 send_data(bytes, type: "application/pdf")      # binary body
 ```
 
-A `204 No Content` response ends after the headers. Both `head(:no_content)` and `render(json: value, status: :no_content)` send no body and no `Content-Length`.
+Use `head(:no_content)` for a 204 response. It sends no body, `Content-Length`, or `Transfer-Encoding`. Calling `render` with status `:no_content` or `204` raises `ArgumentError` because `render` supplies a body.
 
 `render` takes either a positional body or `json:`, never both and never neither. `json:` encodes the value (see [Time, Dates, and JSON](17-time-dates-and-json.md)). A positional body is already encoded text. `redirect_to` sets `Location` and a 3xx status. `head` sets a status and no body. `send_data` sets a body and a content type. Its `disposition:` argument is accepted but not written to a header, so set `Content-Disposition` yourself when a client needs it.
 
