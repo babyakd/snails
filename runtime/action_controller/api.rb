@@ -268,7 +268,7 @@ module ActionController
     # @param location [String, nil] sets @location for the Location header
     # @param json [Object, nil] the payload to encode as the JSON response body
     # @return [void]
-    # @raise [ArgumentError] when neither or both of `body` and `json:` are given
+    # @raise [ArgumentError] when neither or both of `body` and `json:` are given, or the status is 204
     # @example
     #   render("denied", status: :unauthorized)
     # @example
@@ -276,6 +276,10 @@ module ActionController
     # @example
     #   render(json: nil)
     def render(body = nil, status: :ok, content_type: nil, location: nil, json: JSON_NOT_GIVEN)
+      code = resolve_status(status)
+      if Snails::Utils.no_content?(code)
+        raise ArgumentError, "204 No Content cannot have a body; use head(:no_content)"
+      end
       if JSON_NOT_GIVEN.equal?(json)
         # json: omitted — the positional body carries the response.
         raise ArgumentError, "render takes a body or json:" if body.nil?
@@ -286,7 +290,7 @@ module ActionController
         @body = ActionController::JsonRender.encode(json)
         content_type = JSON_CONTENT_TYPE if content_type.nil?
       end
-      @status = resolve_status(status)
+      @status = code
       @performed = true
       @content_type = content_type unless content_type.nil?
       @location = location unless location.nil?

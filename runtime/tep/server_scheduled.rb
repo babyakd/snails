@@ -248,6 +248,8 @@ module Tep
           return 0
         end
 
+        return 0 if Tep.write_no_content(client, req, res, keep_alive)
+
         # Streaming branch -- chunked, Connection: close. Writes the head
         # immediately, hands a Tep::Stream writer to the handler's
         # Streamer#pump, then emits the terminator. pump runs cooperatively: it

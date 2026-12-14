@@ -2,6 +2,8 @@
 # paths spell a status line from `reason`, the body drains map their outcome
 # through `body_error_status`/`body_error_message`, and every server process
 # leaves one `process.started` record via `log_process_started`.
+require_relative "../snails/utils"
+
 module Tep
   # the reason phrase for a status line. Codes this server spells out answer
   # their phrase; any other code answers "OK".
@@ -23,6 +25,28 @@ module Tep
     if status == 413; return "Payload Too Large"; end
     if status == 500; return "Internal Server Error"; end
     "OK"
+  end
+
+  # Unlike HEAD, a 204 ends after the headers without a body length.
+  # Handle it before either server starts a stream or sends a file.
+  def self.write_no_content(client, req, res, keep_alive)
+    return false unless Snails::Utils.no_content?(res.status)
+
+    head = req.http_version + " " + res.status.to_s + " " + reason(res.status) + "\r\n"
+    res.headers.each do |k, v|
+      next if k.downcase == "content-length" || k.downcase == "transfer-encoding"
+      head << k + ": " + v + "\r\n"
+    end
+    res.set_cookies.each do |line|
+      head << "Set-Cookie: " + line + "\r\n"
+    end
+    if keep_alive
+      head << "Connection: keep-alive\r\n\r\n"
+    else
+      head << "Connection: close\r\n\r\n"
+    end
+    Sock.sphttp_write_str(client, head)
+    true
   end
 
   # the response status for a body drain outcome the server must answer. `:ok`

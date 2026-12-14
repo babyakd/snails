@@ -223,6 +223,8 @@ module Tep
           return 0
         end
 
+        return 0 if Tep.write_no_content(client, req, res, keep_alive)
+
         # Streaming branch -- chunked, Connection: close.
         if res.streaming
           res.headers["Transfer-Encoding"] = "chunked"
