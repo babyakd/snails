@@ -835,7 +835,6 @@ grep -q 'def integer_columns = %w\[id status kind\]' enumcol/gen/model_columns.r
 chk "the enum columns stay in the integer condition cast list" $? 0
 bash "$G" enumcol --check >/dev/null 2>&1
 chk "--check passes after an enum generation" $? 0
-
 # 5u. Without updated_at there is no bang writer: the writer stamps
 #     updated_at, so the generator omits the member instead of emitting a
 #     write that fails at the driver.

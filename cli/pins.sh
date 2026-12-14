@@ -69,7 +69,7 @@ pins_source() {
   case "$source" in
     pin|checkout|git) ;;
     *)
-      echo "$prefix $file: SNALS_SOURCE must be \"pin\", \"checkout\", or \"git\", got: $source" >&2
+      echo "$prefix $file: SNALS_SOURCE(\"$source\") is unknown to this CLI — update it with mise edge-local or a SNAILS_DIR checkout" >&2
       return 1
       ;;
   esac

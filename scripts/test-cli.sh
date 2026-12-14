@@ -977,8 +977,10 @@ cp wtdirty/pins.toml "$WORK/wtdirty-pins.bak"
 sed -i 's/^SNALS_SOURCE=.*/SNALS_SOURCE="bogus"/' wtdirty/pins.toml
 core_check "$WORK/wt/bin/snails" wtdirty >"$check_log" 2>&1; check_rc=$?
 chk "an invalid source is refused" "$check_rc" 1
-grep -q 'SNALS_SOURCE must be "pin", "checkout", or "git"' "$check_log"
-chk "the invalid source names the accepted values" $? 0
+grep -q 'is unknown to this CLI' "$check_log"
+chk "the invalid source is named as a stale CLI" $? 0
+grep -q 'mise edge-local' "$check_log"
+chk "the invalid source refusal names the update paths" $? 0
 cp "$WORK/wtdirty-pins.bak" wtdirty/pins.toml
 
 # 8d. The git pin source fetches SNALS_REV from git and assembles the
@@ -1014,6 +1016,15 @@ grep -q "^  REV = \"$git_rev\"$" gitapp/$SNAILS_VENDOR_DIR/snails/version.rb
 chk "the vendored core carries the git pin revision" $? 0
 bash "$CLI" verify-pins gitapp >/dev/null 2>&1
 chk "verify-pins accepts the git pin pair" $? 0
+pins_cli_out="$(bash "$CLI" pins cli gitapp 2>/dev/null)"
+chk "pins cli resolves the fetched pin" $? 0
+[[ -x $pins_cli_out ]]
+chk "pins cli names an executable" $? 0
+grep -q "^  REV = \"$git_rev\"$" "$(dirname "$(dirname "$pins_cli_out")")/runtime/snails/version.rb"
+chk "the pins cli tree carries the pin revision" $? 0
+mkdir -p nopinsapp
+bash "$CLI" pins cli nopinsapp >/dev/null 2>&1
+chk "pins cli misses silently without a pins file" $? 1
 core_check "$CLI" gitapp >/dev/null 2>&1
 chk "core check accepts the declared git source" $? 0
 chk "the git source is named" "$CORE_SOURCE" "git"
@@ -1754,6 +1765,49 @@ bash "$PINSNAILS/bin/snails" verify-pins --pins vp/no-spinel.toml > vp-nospinel.
 chk "verify-pins fails without SPINEL_REV" $? 1
 grep -q 'SPINEL_REV is not declared' vp-nospinel.out
 chk "the missing SPINEL_REV is named" $? 0
+
+# An SNALS_SOURCE this CLI does not know reads as an old CLI, not as a
+# broken declaration.
+cat > vp/bogus-source.toml <<CONF
+SPINEL_REV="1d26ef6"
+SNALS_REV="$PIN_REV"
+SNALS_SOURCE="bogus"
+CONF
+bash "$PINSNAILS/bin/snails" verify-pins --pins vp/bogus-source.toml > vp-bogus-source.out 2>&1
+chk "verify-pins fails on an unknown SNALS_SOURCE" $? 1
+grep -q 'is unknown to this CLI' vp-bogus-source.out
+chk "the unknown source is named as a stale CLI" $? 0
+grep -q 'mise edge-local' vp-bogus-source.out
+chk "the refusal names the update paths" $? 0
+
+# 12b. The scaffold bin/ wrappers run the pinned revision's CLI once sync
+#      has fetched it, and the PATH snails before that.
+mkdir -p wrapapp/bin wrapapp/shim
+cp "$ROOT/scaffold/new/bin/dev" wrapapp/bin/dev
+cat > wrapapp/sentinel-cli <<'SH'
+#!/bin/bash
+printf 'pinned-cli %s\n' "$*"
+SH
+cat > wrapapp/shim/snails <<'SH'
+#!/bin/bash
+if [[ $1 == pins && $2 == cli ]]; then printf '%s\n' "$WRAP_SENTINEL"; exit 0; fi
+printf 'path-cli %s\n' "$*"
+SH
+chmod +x wrapapp/shim/snails wrapapp/sentinel-cli
+out="$(WRAP_SENTINEL="$WORK/wrapapp/sentinel-cli" PATH="$WORK/wrapapp/shim:$PATH" bash wrapapp/bin/dev 2>&1)"
+chk "the wrapper runs when pins cli answers" $? 0
+if [[ $out == *"pinned-cli harness dev"* ]]; then match=0; else match=1; fi
+chk "the pinned CLI wins over PATH" "$match" 0
+cat > wrapapp/shim/snails <<'SH'
+#!/bin/bash
+if [[ $1 == pins && $2 == cli ]]; then exit 1; fi
+printf 'path-cli %s\n' "$*"
+SH
+chmod +x wrapapp/shim/snails
+out="$(PATH="$WORK/wrapapp/shim:$PATH" bash wrapapp/bin/dev 2>&1)"
+if [[ $out == *"path-cli harness dev"* ]]; then match=0; else match=1; fi
+chk "without a fetched pin the wrapper falls back to PATH" "$match" 0
+
 
 cat > vp/unknown-rev.toml <<CONF
 SPINEL_REV="1d26ef6"

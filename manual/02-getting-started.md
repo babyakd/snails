@@ -14,6 +14,15 @@ The installer puts `snails` on your `PATH` and keeps the release under `~/.local
 mise use -g 'github:snails-rb/snails[asset_pattern=snails-dist-*.tar.gz,version_prefix=v]'
 ```
 
+A project whose `pins.toml` sets `SNALS_SOURCE="git"` pins one specific commit. Your CLI must be at least as new as that commit: a release CLI cannot fetch it, and an older CLI's generators would silently skip members they do not know. Declare `snails` in `mise.local.toml` at the project root (gitignored, per developer) instead of installing it globally:
+
+```toml
+[tools]
+"github:snails-rb/snails" = "edge-local"
+```
+
+Run the project's dev commands through mise so its `snails` wins: activate mise in your shell, or run `mise exec -- bin/dev`. After the first sync, the wrappers run the pinned revision's CLI on their own.
+
 Most days you'll call the CLI through the project's `bin/` scripts. Run `snails` with no arguments to see every command it offers.
 
 ## Create a project
